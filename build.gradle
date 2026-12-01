@@ -18,6 +18,17 @@ java {
 
 repositories {
     mavenCentral()
+    maven {
+        name = 'MinecraftLibraries'
+        url = 'https://libraries.minecraft.net/'
+        content {
+            includeGroup 'com.mojang'
+        }
+        metadataSources {
+            mavenPom()
+            artifact()
+        }
+    }
     maven { url = 'https://maven.neoforged.net/releases' }
     maven { url = 'https://maven.su5ed.dev/releases' }
     maven { url = 'https://maven.sinytra.org/' }
