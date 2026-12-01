@@ -1,0 +1,112 @@
+plugins {
+    id 'java'
+}
+
+group = 'dev.agriculturalconnector'
+version = mod_version
+
+base {
+    archivesName = 'agricultural-connector'
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+    withSourcesJar()
+}
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://maven.neoforged.net/releases' }
+    maven { url = 'https://maven.su5ed.dev/releases' }
+    maven { url = 'https://maven.sinytra.org/' }
+    maven { url = 'https://maven.fabricmc.net/' }
+    maven { url = 'https://www.cursemaven.com' }
+}
+
+def localConnector = providers.gradleProperty('connectorJar').map { file(it) }.orElse(providers.provider {
+    def found = fileTree('libs') { include 'connector-*-full.jar' }.files
+    if (found.size() > 1) {
+        throw new GradleException('Keep exactly one Connector full JAR in libs/.')
+    }
+    found ? found.first() : null
+})
+
+dependencies {
+    compileOnly "net.neoforged.fancymodloader:loader:${fml_version}"
+    compileOnly 'org.slf4j:slf4j-api:2.0.17'
+    compileOnly "org.sinytra:forgified-fabric-loader:${fabric_loader_version}"
+    if (localConnector.isPresent()) {
+        compileOnly files(localConnector.get())
+    } else {
+        compileOnly('curse.maven:sinytra-connector-890127:9371736') {
+            transitive = false
+        }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+tasks.named('jar', Jar) {
+    archiveFileName = "agricultural-connector-${mod_version}-neoforge-${minecraft_version}.jar"
+    manifest.attributes(
+        'Implementation-Title': 'Agricultural Connector',
+        'Implementation-Version': mod_version,
+        'Automatic-Module-Name': 'dev.agriculturalconnector'
+    )
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
+
+tasks.register('coreTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.agriculturalconnector.core.CoreTest'
+}
+
+tasks.register('redirectTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.agriculturalconnector.core.RedirectTest'
+}
+
+tasks.register('mixinTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.agriculturalconnector.core.MixinTest'
+}
+
+tasks.named('test') {
+    enabled = false
+}
+
+tasks.register('verifyModJar') {
+    dependsOn tasks.named('jar')
+    doLast {
+        def archive = tasks.named('jar', Jar).get().archiveFile.get().asFile
+        new java.util.zip.ZipFile(archive).withCloseable { zip ->
+            def entries = java.util.Collections.list(zip.entries()).collect { it.name } as Set
+            def required = [
+                'META-INF/services/net.neoforged.neoforgespi.locating.IModFileCandidateLocator',
+                'META-INF/services/net.neoforged.neoforgespi.locating.IModFileReader',
+                'META-INF/services/org.sinytra.connector.transformer.api.TransformerPlugin',
+                'dev/agriculturalconnector/bootstrap/EarlyReader.class',
+                'dev/agriculturalconnector/core/LocalProfile.class',
+                'dev/agriculturalconnector/core/MixinSelector.class'
+            ]
+            if (!entries.containsAll(required)) {
+                throw new GradleException('Missing early-service or core classes')
+            }
+            if (entries.any { it.startsWith('org/spongepowered/') || it.startsWith('vectorwing/') || it.endsWith('Test.class') || it.endsWith('.jar') }) {
+                throw new GradleException('Unexpected test fixtures or bundled dependencies in mod JAR')
+            }
+        }
+    }
+}
+
+tasks.named('check') {
+    dependsOn coreTest, redirectTest, mixinTest, tasks.named('verifyModJar')
+}

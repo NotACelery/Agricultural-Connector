@@ -1,0 +1,7 @@
+.gradle/
+.gradle-dist/
+.cache/
+build/
+logs/
+libs/*.jar
+.idea/
